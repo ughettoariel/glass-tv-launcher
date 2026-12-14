@@ -8,6 +8,7 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
+import android.graphics.Rect;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.view.View;
@@ -121,19 +122,26 @@ public final class AmbientBackdropView extends View {
         if (drawable == null) {
             return AmbientColorMath.DEFAULT_ACCENT;
         }
+        Drawable sampleSource = drawable;
+        Drawable.ConstantState state = drawable.getConstantState();
+        if (state != null) {
+            sampleSource = state.newDrawable().mutate();
+        }
+        Rect savedBounds = new Rect(sampleSource.getBounds());
         Bitmap tiny = null;
         try {
             int size = 12;
             tiny = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(tiny);
-            drawable.setBounds(0, 0, size, size);
-            drawable.draw(canvas);
+            sampleSource.setBounds(0, 0, size, size);
+            sampleSource.draw(canvas);
             int[] pixels = new int[size * size];
             tiny.getPixels(pixels, 0, size, 0, 0, size, size);
             return AmbientColorMath.pickAccentColor(pixels);
         } catch (Throwable ignored) {
             return AmbientColorMath.DEFAULT_ACCENT;
         } finally {
+            sampleSource.setBounds(savedBounds);
             if (tiny != null) {
                 tiny.recycle();
             }
