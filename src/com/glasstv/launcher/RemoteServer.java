@@ -43,6 +43,8 @@ public final class RemoteServer {
 
         boolean openTvSettings();
 
+        boolean sendNavAction(String action);
+
         boolean sendTextToIme(String text, boolean submit, boolean replaceAll);
 
         boolean isImeActive();
@@ -270,6 +272,21 @@ public final class RemoteServer {
             return;
         }
 
+        if ("/api/nav".equals(path)) {
+            String action = JsonMini.asString(payload.get("action")).trim().toLowerCase(Locale.ROOT);
+            if (!isAllowedNavAction(action)) {
+                writeJson(output, 400, errorMap("Acción de control inválida."));
+                return;
+            }
+            boolean handled = handler.sendNavAction(action);
+            if (!handled) {
+                writeJson(output, 409, errorMap("Acción no disponible en esta pantalla."));
+                return;
+            }
+            writeJson(output, 200, okMap("OK"));
+            return;
+        }
+
         if ("/api/text".equals(path)) {
             String text = JsonMini.asString(payload.get("text"));
             boolean submit = JsonMini.asBoolean(payload.get("submit"), false);
@@ -413,6 +430,15 @@ public final class RemoteServer {
         } catch (NumberFormatException ignored) {
             return -1;
         }
+    }
+
+    private static boolean isAllowedNavAction(String action) {
+        return "up".equals(action) || "down".equals(action)
+                || "left".equals(action) || "right".equals(action)
+                || "ok".equals(action) || "back".equals(action)
+                || "home".equals(action) || "vol_up".equals(action)
+                || "vol_down".equals(action) || "mute".equals(action)
+                || "play_pause".equals(action);
     }
 
     private static boolean isBlank(String value) {

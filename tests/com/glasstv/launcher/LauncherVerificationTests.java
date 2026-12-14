@@ -224,6 +224,12 @@ public final class LauncherVerificationTests {
             }
 
             @Override
+            public boolean sendNavAction(String action) {
+                lastLaunched.set("NAV:" + action);
+                return true;
+            }
+
+            @Override
             public boolean sendTextToIme(String text, boolean submit, boolean replaceAll) {
                 lastText.set(text + ":" + submit + ":" + replaceAll);
                 return true;
@@ -303,6 +309,13 @@ public final class LauncherVerificationTests {
                     "{\"text\":\"hola@test.com\",\"submit\":false,\"mode\":\"sync\"}");
             assertEqual(200, textSend.status, "POST /api/text live sync status");
             assertEqual("hola@test.com:false:true", lastText.get(), "POST /api/text syncs full buffer to IME");
+
+            HttpResult navOk = httpRequest("POST", base + "/api/nav", token, "{\"action\":\"back\"}");
+            assertEqual(200, navOk.status, "POST /api/nav allows back action");
+            assertEqual("NAV:back", lastLaunched.get(), "POST /api/nav forwards back");
+
+            HttpResult navBad = httpRequest("POST", base + "/api/nav", token, "{\"action\":\"reboot\"}");
+            assertEqual(400, navBad.status, "POST /api/nav rejects unknown action");
         } finally {
             server.stop();
         }

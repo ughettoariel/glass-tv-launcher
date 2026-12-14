@@ -8,6 +8,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.media.AudioManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -81,6 +82,7 @@ public final class MainActivity extends Activity {
     private TextView qrUrlView;
 
     private boolean showingHiddenApps = false;
+    private volatile boolean activityResumed = false;
 
     private final BroadcastReceiver timeTickReceiver = new BroadcastReceiver() {
         @Override
@@ -112,12 +114,14 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        activityResumed = true;
         updateClock();
         refreshDashboard();
     }
 
     @Override
     protected void onPause() {
+        activityResumed = false;
         if (ambientBackdrop != null) {
             ambientBackdrop.stopAnimations();
         }
@@ -398,7 +402,7 @@ public final class MainActivity extends Activity {
         String ip = findLanIpv4Address();
         int port = remoteServer != null ? remoteServer.getBoundPort() : RemoteServer.DEFAULT_PORT;
         String url = "http://" + ip + ":" + port + "/?token=" + sessionToken;
-        qrUrlView.setText("http://" + ip + ":" + port);
+        qrUrlView.setText("http://" + ip + ":" + port + "   ·   Código: " + sessionToken);
         try {
             Bitmap qrBitmap = GlassUi.renderQrBitmap(url, GlassUi.dp(this, 220));
             qrImageView.setImageBitmap(qrBitmap);
@@ -769,15 +773,23 @@ public final class MainActivity extends Activity {
                 }
 
                 @Override
+                public boolean sendNavAction(String action) {
+                    return MainActivity.this.handleRemoteNavAction(action);
+                }
+
+                @Override
                 public boolean sendTextToIme(String text, boolean submit, boolean replaceAll) {
-                    return replaceAll
-                            ? RemoteKeyboardService.syncRemoteText(text, submit)
-                            : RemoteKeyboardService.commitRemoteText(text, submit);
+                    if (RemoteKeyboardService.isInputActive()) {
+                        return replaceAll
+                                ? RemoteKeyboardService.syncRemoteText(text, submit)
+                                : RemoteKeyboardService.commitRemoteText(text, submit);
+                    }
+                    return RemoteControlService.setFocusedText(text, submit);
                 }
 
                 @Override
                 public boolean isImeActive() {
-                    return RemoteKeyboardService.isInputActive();
+                    return RemoteKeyboardService.isInputActive() || RemoteControlService.isEditableFocused();
                 }
 
                 @Override
@@ -846,6 +858,97 @@ public final class MainActivity extends Activity {
             return bytes;
         } catch (Throwable ignored) {
             return null;
+        }
+    }
+
+    public boolean handleRemoteNavAction(final String action) {
+        if ("vol_up".equals(action) || "vol_down".equals(action) || "mute".equals(action)) {
+            AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (audioManager == null) {
+                return false;
+            }
+            if ("vol_up".equals(action)) {
+                audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI);
+            } else if ("vol_down".equals(action)) {
+                audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
+            } else {
+                audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI);
+            }
+            return true;
+        }
+        if ("play_pause".equals(action)) {
+            AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (audioManager == null) {
+                return false;
+            }
+            audioManager.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+            audioManager.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+            return true;
+        }
+        if ("home".equals(action)) {
+            if (RemoteControlService.isConnected()) {
+                return RemoteControlService.performHome();
+            }
+            Intent homeIntent = new Intent(this, MainActivity.class);
+            homeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(homeIntent);
+            return true;
+        }
+        if ("back".equals(action)) {
+            if (activityResumed && qrOverlay != null && qrOverlay.getVisibility() == View.VISIBLE) {
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        qrOverlay.setVisibility(View.GONE);
+                    }
+                });
+                return true;
+            }
+            return RemoteControlService.performBack();
+        }
+        if (activityResumed) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    moveLocalFocus(action);
+                }
+            });
+            return true;
+        }
+        return RemoteControlService.performDpad(action);
+    }
+
+    private void moveLocalFocus(String action) {
+        View current = getCurrentFocus();
+        if ("ok".equals(action)) {
+            if (current != null) {
+                current.performClick();
+            }
+            return;
+        }
+        int direction = 0;
+        if ("up".equals(action)) {
+            direction = View.FOCUS_UP;
+        } else if ("down".equals(action)) {
+            direction = View.FOCUS_DOWN;
+        } else if ("left".equals(action)) {
+            direction = View.FOCUS_LEFT;
+        } else if ("right".equals(action)) {
+            direction = View.FOCUS_RIGHT;
+        }
+        if (direction == 0) {
+            return;
+        }
+        if (current != null) {
+            View next = current.focusSearch(direction);
+            if (next != null) {
+                next.requestFocus();
+                return;
+            }
+        }
+        View decor = getWindow().getDecorView();
+        if (decor != null) {
+            decor.requestFocus();
         }
     }
 
