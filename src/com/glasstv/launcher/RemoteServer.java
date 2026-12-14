@@ -43,7 +43,9 @@ public final class RemoteServer {
 
         boolean openTvSettings();
 
-        boolean sendTextToIme(String text, boolean submit);
+        boolean sendTextToIme(String text, boolean submit, boolean replaceAll);
+
+        boolean isImeActive();
 
         String getTmdbApiKey();
 
@@ -194,6 +196,7 @@ public final class RemoteServer {
         if ("GET".equals(method) && "/api/status".equals(path)) {
             Map<String, Object> status = new LinkedHashMap<>();
             status.put("ok", true);
+            status.put("imeActive", handler.isImeActive());
             status.put("hasTmdbKey", !isBlank(handler.getTmdbApiKey()));
             status.put("hasRapidApiKey", !isBlank(handler.getRapidApiKey()));
             writeJson(output, 200, status);
@@ -270,16 +273,17 @@ public final class RemoteServer {
         if ("/api/text".equals(path)) {
             String text = JsonMini.asString(payload.get("text"));
             boolean submit = JsonMini.asBoolean(payload.get("submit"), false);
+            boolean replaceAll = "sync".equals(JsonMini.asString(payload.get("mode")));
             if (text.length() > 512) {
                 writeJson(output, 400, errorMap("Texto demasiado largo."));
                 return;
             }
-            boolean delivered = handler.sendTextToIme(text, submit);
+            boolean delivered = handler.sendTextToIme(text, submit, replaceAll);
             if (!delivered) {
                 writeJson(output, 409, errorMap("El teclado Glass TV no está activo en un campo de texto del televisor."));
                 return;
             }
-            writeJson(output, 200, okMap("Texto enviado al televisor."));
+            writeJson(output, 200, okMap(submit ? "Confirmado en el televisor." : "Sincronizado en el televisor."));
             return;
         }
 

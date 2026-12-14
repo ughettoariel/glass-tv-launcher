@@ -209,8 +209,13 @@ public final class LauncherVerificationTests {
             }
 
             @Override
-            public boolean sendTextToIme(String text, boolean submit) {
-                lastText.set(text + ":" + submit);
+            public boolean sendTextToIme(String text, boolean submit, boolean replaceAll) {
+                lastText.set(text + ":" + submit + ":" + replaceAll);
+                return true;
+            }
+
+            @Override
+            public boolean isImeActive() {
                 return true;
             }
 
@@ -275,9 +280,14 @@ public final class LauncherVerificationTests {
                     "{\"packageName\":\"com.netflix.ninja\",\"deepLinkUrl\":\"javascript:alert(1)\"}");
             assertEqual(400, badLink.status, "POST /api/open-link blocks unsafe scheme");
 
-            HttpResult textSend = httpRequest("POST", base + "/api/text", token, "{\"text\":\"hola@test.com\",\"submit\":true}");
-            assertEqual(200, textSend.status, "POST /api/text status");
-            assertEqual("hola@test.com:true", lastText.get(), "POST /api/text forwards to IME");
+            HttpResult statusRes = httpRequest("GET", base + "/api/status", null, null);
+            assertEqual(200, statusRes.status, "GET /api/status ok");
+            assertTrue(statusRes.body.contains("\"imeActive\":true"), "GET /api/status reports imeActive");
+
+            HttpResult textSend = httpRequest("POST", base + "/api/text", token,
+                    "{\"text\":\"hola@test.com\",\"submit\":false,\"mode\":\"sync\"}");
+            assertEqual(200, textSend.status, "POST /api/text live sync status");
+            assertEqual("hola@test.com:false:true", lastText.get(), "POST /api/text syncs full buffer to IME");
         } finally {
             server.stop();
         }

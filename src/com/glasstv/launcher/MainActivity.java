@@ -748,8 +748,15 @@ public final class MainActivity extends Activity {
                 }
 
                 @Override
-                public boolean sendTextToIme(String text, boolean submit) {
-                    return RemoteKeyboardService.commitRemoteText(text, submit);
+                public boolean sendTextToIme(String text, boolean submit, boolean replaceAll) {
+                    return replaceAll
+                            ? RemoteKeyboardService.syncRemoteText(text, submit)
+                            : RemoteKeyboardService.commitRemoteText(text, submit);
+                }
+
+                @Override
+                public boolean isImeActive() {
+                    return RemoteKeyboardService.isInputActive();
                 }
 
                 @Override
