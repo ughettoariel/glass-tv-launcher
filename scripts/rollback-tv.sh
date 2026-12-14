@@ -9,6 +9,8 @@ adb -s "$SERIAL" get-state >/dev/null
 
 echo "Restoring fallback launcher and Gboard keyboard..."
 adb -s "$SERIAL" shell ime set com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME >/dev/null 2>&1 || true
+adb -s "$SERIAL" shell settings delete secure enabled_accessibility_services >/dev/null 2>&1 || true
+adb -s "$SERIAL" shell settings put secure accessibility_enabled 0 >/dev/null 2>&1 || true
 
 if adb -s "$SERIAL" shell pm list packages -e | grep -q "com.spocky.projengmenu"; then
   adb -s "$SERIAL" shell cmd package set-home-activity com.spocky.projengmenu/.ui.home.MainActivity
