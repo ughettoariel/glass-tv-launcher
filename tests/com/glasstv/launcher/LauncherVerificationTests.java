@@ -177,6 +177,14 @@ public final class LauncherVerificationTests {
             }
 
             @Override
+            public byte[] loadAppIconPng(String packageName) {
+                if ("com.netflix.ninja".equals(packageName)) {
+                    return new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+                }
+                return null;
+            }
+
+            @Override
             public boolean launchPackage(String packageName) {
                 lastLaunched.set(packageName);
                 return true;
@@ -241,6 +249,15 @@ public final class LauncherVerificationTests {
             HttpResult authApps = httpRequest("GET", base + "/api/apps", token, null);
             assertEqual(200, authApps.status, "GET /api/apps allows valid token");
             assertTrue(authApps.body.contains("com.netflix.ninja"), "GET /api/apps lists Netflix");
+
+            HttpResult unauthIcon = httpRequest("GET", base + "/api/icon?pkg=com.netflix.ninja", null, null);
+            assertEqual(401, unauthIcon.status, "GET /api/icon blocks missing token");
+
+            HttpResult authIcon = httpRequest("GET", base + "/api/icon?pkg=com.netflix.ninja&token=" + token, null, null);
+            assertEqual(200, authIcon.status, "GET /api/icon serves PNG with valid token");
+
+            HttpResult missingIcon = httpRequest("GET", base + "/api/icon?pkg=com.missing.app&token=" + token, null, null);
+            assertEqual(404, missingIcon.status, "GET /api/icon returns 404 for unknown app");
 
             HttpResult unauthLaunch = httpRequest("POST", base + "/api/launch", "wrong", "{\"packageName\":\"com.netflix.ninja\"}");
             assertEqual(401, unauthLaunch.status, "POST /api/launch rejects bad token");

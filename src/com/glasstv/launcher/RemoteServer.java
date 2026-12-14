@@ -33,6 +33,8 @@ public final class RemoteServer {
     public interface Handler {
         List<VoiceCommandRouter.AppEntry> listApps();
 
+        byte[] loadAppIconPng(String packageName);
+
         boolean launchPackage(String packageName);
 
         boolean openDeepLink(String packageName, String deepLinkUrl);
@@ -135,6 +137,7 @@ public final class RemoteServer {
             String fullPath = parts[1];
             int queryIndex = fullPath.indexOf('?');
             String path = queryIndex >= 0 ? fullPath.substring(0, queryIndex) : fullPath;
+            String rawQuery = queryIndex >= 0 ? fullPath.substring(queryIndex + 1) : "";
 
             Map<String, String> headers = new LinkedHashMap<>();
             String headerLine;
@@ -160,15 +163,32 @@ public final class RemoteServer {
                 }
             }
 
-            routeRequest(method, path, headers, body, output);
+            routeRequest(method, path, parseQueryParams(rawQuery), headers, body, output);
         } catch (Exception ignored) {
         }
     }
 
-    private void routeRequest(String method, String path, Map<String, String> headers,
-                              String body, OutputStream output) throws IOException {
+    private void routeRequest(String method, String path, Map<String, String> queryParams,
+                              Map<String, String> headers, String body, OutputStream output) throws IOException {
         if ("GET".equals(method) && "/".equals(path)) {
             writeHtml(output, 200, RemoteWebUi.renderHtml());
+            return;
+        }
+        if ("GET".equals(method) && "/api/icon".equals(path)) {
+            String queryToken = queryParams.get("token");
+            if (!isAuthorized(headers) && !isValidToken(queryToken)) {
+                writeJson(output, 401, errorMap("Token inválido."));
+                return;
+            }
+            String packageName = queryParams.get("pkg");
+            byte[] png = (packageName != null && !packageName.isEmpty())
+                    ? handler.loadAppIconPng(packageName)
+                    : null;
+            if (png == null || png.length == 0) {
+                writeJson(output, 404, errorMap("Ícono no disponible."));
+                return;
+            }
+            writePng(output, png);
             return;
         }
         if ("GET".equals(method) && "/api/status".equals(path)) {
@@ -337,13 +357,47 @@ public final class RemoteServer {
     }
 
     private boolean isAuthorized(Map<String, String> headers) {
-        String provided = headers.get("x-glass-token");
+        return isValidToken(headers.get("x-glass-token"));
+    }
+
+    private boolean isValidToken(String provided) {
         if (provided == null || sessionToken == null) {
             return false;
         }
         return MessageDigest.isEqual(
                 provided.getBytes(StandardCharsets.UTF_8),
                 sessionToken.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static Map<String, String> parseQueryParams(String rawQuery) {
+        Map<String, String> params = new LinkedHashMap<>();
+        if (rawQuery == null || rawQuery.isEmpty()) {
+            return params;
+        }
+        for (String pair : rawQuery.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0) {
+                try {
+                    String key = java.net.URLDecoder.decode(pair.substring(0, eq), StandardCharsets.UTF_8.name());
+                    String value = java.net.URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8.name());
+                    params.put(key, value);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return params;
+    }
+
+    private static void writePng(OutputStream output, byte[] pngBytes) throws IOException {
+        String header = "HTTP/1.1 200 OK\r\n"
+                + "Content-Type: image/png\r\n"
+                + "Cache-Control: private, max-age=3600\r\n"
+                + "X-Content-Type-Options: nosniff\r\n"
+                + "Content-Length: " + pngBytes.length + "\r\n"
+                + "Connection: close\r\n\r\n";
+        output.write(header.getBytes(StandardCharsets.US_ASCII));
+        output.write(pngBytes);
+        output.flush();
     }
 
     private static int parseContentLength(String header) {
