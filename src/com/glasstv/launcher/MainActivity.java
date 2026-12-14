@@ -60,11 +60,14 @@ public final class MainActivity extends Activity {
     private LinearLayout watchNextSection;
     private LinearLayout watchNextRow;
     private LinearLayout appsGridContainer;
+    private TextView reorderBanner;
     private TextView toggleHiddenButton;
     private FrameLayout qrOverlay;
     private TextView qrCloseButton;
 
     private boolean showingHiddenApps = false;
+    private String movingPackage = null;
+    private String movingLabel = "";
 
     private final BroadcastReceiver timeTickReceiver = new BroadcastReceiver() {
         @Override
@@ -117,11 +120,50 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    public void onBackPressed() {
+        // Consume Back on the Home screen so the launcher never exits.
+        if (qrOverlay != null && qrOverlay.getVisibility() == View.VISIBLE) {
+            qrOverlay.setVisibility(View.GONE);
+            return;
+        }
+        if (movingPackage != null) {
+            exitMoveMode();
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int keyCode = event.getKeyCode();
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                onBackPressed();
+            }
+            return true;
+        }
+        if (movingPackage != null) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    moveSelectedCard(-1);
+                } else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    moveSelectedCard(1);
+                } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    moveSelectedCard(-APPS_PER_ROW);
+                } else if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    moveSelectedCard(APPS_PER_ROW);
+                } else if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)
+                        && event.getRepeatCount() == 0) {
+                    exitMoveMode();
+                }
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (qrOverlay != null && qrOverlay.getVisibility() == View.VISIBLE
-                && (keyCode == KeyEvent.KEYCODE_BACK
-                || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
-                || keyCode == KeyEvent.KEYCODE_ENTER)) {
+                && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)) {
             qrOverlay.setVisibility(View.GONE);
             return true;
         }
@@ -174,6 +216,19 @@ public final class MainActivity extends Activity {
         appsSectionParams.topMargin = GlassUi.dp(this, 22);
         appsSection.setLayoutParams(appsSectionParams);
         appsSection.addView(createSectionHeader("APLICACIONES"));
+
+        reorderBanner = new TextView(this);
+        reorderBanner.setTextColor(Color.parseColor("#E0F2FE"));
+        reorderBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        reorderBanner.setTypeface(Typeface.DEFAULT_BOLD);
+        reorderBanner.setBackground(GlassUi.solidRounded(this, Color.parseColor("#4438BDF8"), 12));
+        reorderBanner.setPadding(GlassUi.dp(this, 14), GlassUi.dp(this, 8), GlassUi.dp(this, 14), GlassUi.dp(this, 8));
+        LinearLayout.LayoutParams bannerParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        bannerParams.bottomMargin = GlassUi.dp(this, 12);
+        reorderBanner.setLayoutParams(bannerParams);
+        reorderBanner.setVisibility(View.GONE);
+        appsSection.addView(reorderBanner);
 
         appsGridContainer = new LinearLayout(this);
         appsGridContainer.setOrientation(LinearLayout.VERTICAL);
@@ -479,11 +534,25 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshAppsGrid() {
+        refreshAppsGrid(movingPackage);
+    }
+
+    private void refreshAppsGrid(String focusPackage) {
         appsGridContainer.removeAllViews();
         List<AppCatalog.TvApp> apps = appCatalog.loadApps(showingHiddenApps);
 
+        if (reorderBanner != null) {
+            if (movingPackage != null) {
+                reorderBanner.setText("Moviendo " + movingLabel + "  ·  Flechas para mover  ·  OK o Atrás para fijar");
+                reorderBanner.setVisibility(View.VISIBLE);
+            } else {
+                reorderBanner.setVisibility(View.GONE);
+            }
+        }
+
         LinearLayout currentRow = null;
         View firstAppTile = null;
+        View targetFocusTile = null;
         int col = 0;
         for (final AppCatalog.TvApp app : apps) {
             if (col == 0) {
@@ -501,6 +570,9 @@ public final class MainActivity extends Activity {
             View tile = buildAppCard(app);
             if (firstAppTile == null) {
                 firstAppTile = tile;
+            }
+            if (focusPackage != null && focusPackage.equals(app.packageName)) {
+                targetFocusTile = tile;
             }
             LinearLayout.LayoutParams cellParams = new LinearLayout.LayoutParams(
                     0, GlassUi.dp(this, 122), 1.0f);
@@ -533,9 +605,32 @@ public final class MainActivity extends Activity {
             toggleHiddenButton.setVisibility(View.GONE);
         }
 
-        if (firstAppTile != null) {
-            firstAppTile.requestFocus();
+        View toFocus = targetFocusTile != null ? targetFocusTile : firstAppTile;
+        if (toFocus != null) {
+            toFocus.requestFocus();
         }
+    }
+
+    private void enterMoveMode(AppCatalog.TvApp app) {
+        movingPackage = app.packageName;
+        movingLabel = app.label;
+        refreshAppsGrid(movingPackage);
+    }
+
+    private void moveSelectedCard(int delta) {
+        if (movingPackage == null) {
+            return;
+        }
+        if (appCatalog.moveApp(movingPackage, delta, showingHiddenApps)) {
+            refreshAppsGrid(movingPackage);
+        }
+    }
+
+    private void exitMoveMode() {
+        String lastMoved = movingPackage;
+        movingPackage = null;
+        movingLabel = "";
+        refreshAppsGrid(lastMoved);
     }
 
     private View buildAppCard(final AppCatalog.TvApp app) {
@@ -588,15 +683,27 @@ public final class MainActivity extends Activity {
                     FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END));
         }
 
+        final boolean isBeingMoved = movingPackage != null && movingPackage.equals(app.packageName);
         final View borderOverlay = new View(this);
-        borderOverlay.setBackground(GlassUi.focusRing(this, 16));
-        borderOverlay.setAlpha(0.0f);
+        borderOverlay.setBackground(isBeingMoved ? GlassUi.movingRing(this, 16) : GlassUi.focusRing(this, 16));
+        borderOverlay.setAlpha(isBeingMoved ? 1.0f : 0.0f);
         card.addView(borderOverlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        if (isBeingMoved) {
+            card.setScaleX(1.09f);
+            card.setScaleY(1.09f);
+            card.setElevation(22f);
+        }
 
         card.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override
             public void onFocusChange(View view, boolean hasFocus) {
+                if (isBeingMoved) {
+                    borderOverlay.setAlpha(1.0f);
+                    GlassUi.animateFocusLift(card, true, 1.09f);
+                    return;
+                }
                 if (hasFocus) {
                     borderOverlay.setAlpha(1.0f);
                     if (ambientBackdrop != null) {
@@ -612,6 +719,10 @@ public final class MainActivity extends Activity {
         card.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
+                if (movingPackage != null) {
+                    exitMoveMode();
+                    return;
+                }
                 launchPackage(app.packageName);
             }
         });
@@ -619,7 +730,7 @@ public final class MainActivity extends Activity {
         card.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
             public boolean onLongClick(View view) {
-                showAppQuickMenu(app);
+                enterMoveMode(app);
                 return true;
             }
         });

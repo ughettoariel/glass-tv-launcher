@@ -71,6 +71,14 @@ public final class GlassUi {
         return drawable;
     }
 
+    public static GradientDrawable movingRing(Context context, int cornerDp) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(Color.parseColor("#2438BDF8"));
+        drawable.setCornerRadius(dp(context, cornerDp));
+        drawable.setStroke(dp(context, 4), Color.parseColor("#38BDF8"));
+        return drawable;
+    }
+
     public static GradientDrawable solidRounded(Context context, int color, int cornerDp) {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(color);
