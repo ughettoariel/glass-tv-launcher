@@ -503,7 +503,7 @@ public final class MainActivity extends Activity {
                 firstAppTile = tile;
             }
             LinearLayout.LayoutParams cellParams = new LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+                    0, GlassUi.dp(this, 122), 1.0f);
             if (col > 0) {
                 cellParams.leftMargin = GlassUi.dp(this, 16);
             }
@@ -517,7 +517,7 @@ public final class MainActivity extends Activity {
             for (int pad = col; pad < APPS_PER_ROW; pad++) {
                 View spacer = new View(this);
                 LinearLayout.LayoutParams spacerParams = new LinearLayout.LayoutParams(
-                        0, GlassUi.dp(this, 138), 1.0f);
+                        0, GlassUi.dp(this, 122), 1.0f);
                 spacerParams.leftMargin = GlassUi.dp(this, 16);
                 currentRow.addView(spacer, spacerParams);
             }
@@ -539,19 +539,11 @@ public final class MainActivity extends Activity {
     }
 
     private View buildAppCard(final AppCatalog.TvApp app) {
-        final LinearLayout wrapper = new LinearLayout(this);
-        wrapper.setOrientation(LinearLayout.VERTICAL);
-        wrapper.setGravity(Gravity.CENTER_HORIZONTAL);
-        wrapper.setFocusable(true);
-        wrapper.setClickable(true);
-        wrapper.setClipChildren(false);
-        wrapper.setClipToPadding(false);
-
         final FrameLayout card = new FrameLayout(this);
         card.setBackground(GlassUi.glassCard(this, false, 16));
+        card.setFocusable(true);
+        card.setClickable(true);
         card.setClipToOutline(true);
-        card.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, GlassUi.dp(this, 108)));
 
         if (app.banner != null) {
             ImageView bannerView = new ImageView(this);
@@ -560,12 +552,29 @@ public final class MainActivity extends Activity {
             bannerView.setLayoutParams(new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
             card.addView(bannerView);
-        } else if (app.icon != null) {
-            ImageView iconView = new ImageView(this);
-            iconView.setImageDrawable(app.icon);
-            iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            card.addView(iconView, new FrameLayout.LayoutParams(
-                    GlassUi.dp(this, 56), GlassUi.dp(this, 56), Gravity.CENTER));
+        } else {
+            LinearLayout fallback = new LinearLayout(this);
+            fallback.setOrientation(LinearLayout.VERTICAL);
+            fallback.setGravity(Gravity.CENTER);
+            fallback.setPadding(GlassUi.dp(this, 12), GlassUi.dp(this, 12), GlassUi.dp(this, 12), GlassUi.dp(this, 12));
+            if (app.icon != null) {
+                ImageView iconView = new ImageView(this);
+                iconView.setImageDrawable(app.icon);
+                iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                fallback.addView(iconView, new LinearLayout.LayoutParams(GlassUi.dp(this, 48), GlassUi.dp(this, 48)));
+            }
+            TextView nameView = new TextView(this);
+            nameView.setText(app.label);
+            nameView.setTextColor(Color.WHITE);
+            nameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            nameView.setTypeface(Typeface.DEFAULT_BOLD);
+            nameView.setSingleLine(true);
+            nameView.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            nameParams.topMargin = GlassUi.dp(this, 8);
+            fallback.addView(nameView, nameParams);
+            card.addView(fallback);
         }
 
         if (app.hidden) {
@@ -585,61 +594,29 @@ public final class MainActivity extends Activity {
         card.addView(borderOverlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        LinearLayout captionRow = new LinearLayout(this);
-        captionRow.setOrientation(LinearLayout.HORIZONTAL);
-        captionRow.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams captionParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        captionParams.topMargin = GlassUi.dp(this, 7);
-        captionRow.setLayoutParams(captionParams);
-
-        if (app.icon != null) {
-            ImageView miniIcon = new ImageView(this);
-            miniIcon.setImageDrawable(app.icon);
-            miniIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(
-                    GlassUi.dp(this, 18), GlassUi.dp(this, 18));
-            iconParams.rightMargin = GlassUi.dp(this, 6);
-            captionRow.addView(miniIcon, iconParams);
-        }
-
-        final TextView nameView = new TextView(this);
-        nameView.setText(app.label);
-        nameView.setTextColor(Color.parseColor("#CCFFFFFF"));
-        nameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        nameView.setTypeface(Typeface.DEFAULT_BOLD);
-        nameView.setSingleLine(true);
-        nameView.setEllipsize(TextUtils.TruncateAt.END);
-        captionRow.addView(nameView);
-
-        wrapper.addView(card);
-        wrapper.addView(captionRow);
-
-        wrapper.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+        card.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override
             public void onFocusChange(View view, boolean hasFocus) {
                 if (hasFocus) {
                     borderOverlay.setAlpha(1.0f);
-                    nameView.setTextColor(Color.WHITE);
                     if (ambientBackdrop != null) {
                         ambientBackdrop.transitionToAccent(resolveAccentColor(app));
                     }
                 } else {
                     borderOverlay.setAlpha(0.0f);
-                    nameView.setTextColor(Color.parseColor("#CCFFFFFF"));
                 }
-                GlassUi.animateFocusLift(wrapper, hasFocus, 1.06f);
+                GlassUi.animateFocusLift(card, hasFocus, 1.07f);
             }
         });
 
-        wrapper.setOnClickListener(new View.OnClickListener() {
+        card.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
                 launchPackage(app.packageName);
             }
         });
 
-        wrapper.setOnLongClickListener(new View.OnLongClickListener() {
+        card.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
             public boolean onLongClick(View view) {
                 showAppQuickMenu(app);
@@ -647,7 +624,7 @@ public final class MainActivity extends Activity {
             }
         });
 
-        return wrapper;
+        return card;
     }
 
     private void showAppQuickMenu(final AppCatalog.TvApp app) {
