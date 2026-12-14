@@ -401,8 +401,8 @@ public final class MainActivity extends Activity {
     private void showQrOverlay() {
         String ip = findLanIpv4Address();
         int port = remoteServer != null ? remoteServer.getBoundPort() : RemoteServer.DEFAULT_PORT;
-        String url = "http://" + ip + ":" + port + "/?token=" + sessionToken;
-        qrUrlView.setText("http://" + ip + ":" + port + "   ·   Código: " + sessionToken);
+        String url = "http://" + ip + ":" + port + "/";
+        qrUrlView.setText("http://" + ip + ":" + port);
         try {
             Bitmap qrBitmap = GlassUi.renderQrBitmap(url, GlassUi.dp(this, 220));
             qrImageView.setImageBitmap(qrBitmap);

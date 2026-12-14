@@ -167,15 +167,20 @@ public final class RemoteServer {
                 }
             }
 
-            routeRequest(method, path, parseQueryParams(rawQuery), headers, body, output);
+            boolean isPrivateClient = closeable.getInetAddress() != null
+                    && (closeable.getInetAddress().isSiteLocalAddress()
+                    || closeable.getInetAddress().isLoopbackAddress());
+
+            routeRequest(method, path, parseQueryParams(rawQuery), headers, body, isPrivateClient, output);
         } catch (Exception ignored) {
         }
     }
 
     private void routeRequest(String method, String path, Map<String, String> queryParams,
-                              Map<String, String> headers, String body, OutputStream output) throws IOException {
+                              Map<String, String> headers, String body, boolean isPrivateClient,
+                              OutputStream output) throws IOException {
         if (("GET".equals(method) || "HEAD".equals(method)) && "/".equals(path)) {
-            writeHtml(output, 200, RemoteWebUi.renderHtml());
+            writeHtml(output, 200, RemoteWebUi.renderHtml(isPrivateClient ? sessionToken : ""));
             return;
         }
         if ("GET".equals(method) && "/api/icon".equals(path)) {

@@ -6,11 +6,17 @@ public final class RemoteWebUi {
     }
 
     public static String renderHtml() {
+        return renderHtml("");
+    }
+
+    public static String renderHtml(String embeddedToken) {
+        String safeToken = embeddedToken == null ? "" : embeddedToken.replaceAll("[^a-zA-Z0-9_-]", "");
         return "<!DOCTYPE html>\n"
                 + "<html lang=\"es\">\n"
                 + "<head>\n"
                 + "<meta charset=\"UTF-8\">\n"
                 + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n"
+                + "<meta name=\"glass-token\" content=\"" + safeToken + "\">\n"
                 + "<meta name=\"apple-mobile-web-app-capable\" content=\"yes\">\n"
                 + "<meta name=\"apple-mobile-web-app-status-bar-style\" content=\"black-translucent\">\n"
                 + "<meta name=\"apple-mobile-web-app-title\" content=\"Glass TV\">\n"
@@ -145,6 +151,8 @@ public final class RemoteWebUi {
                 + "</div>\n"
                 + "<script>\n"
                 + "(function(){\n"
+                + "  const meta = document.querySelector('meta[name=\"glass-token\"]');\n"
+                + "  if (meta && meta.content) localStorage.setItem('glass_tv_token', meta.content);\n"
                 + "  const p = new URLSearchParams(location.search);\n"
                 + "  if (p.get('token')) {\n"
                 + "    localStorage.setItem('glass_tv_token', p.get('token'));\n"
