@@ -14,6 +14,7 @@ echo "=== 2. Compile and run JVM unit + live HTTP server tests ==="
 rm -rf "$TEST_OUT" && mkdir -p "$TEST_OUT"
 javac --release 11 -d "$TEST_OUT" \
   "$ROOT_DIR/src/com/glasstv/launcher/JsonMini.java" \
+  "$ROOT_DIR/src/com/glasstv/launcher/AmbientColorMath.java" \
   "$ROOT_DIR/src/com/glasstv/launcher/QrCodeEncoder.java" \
   "$ROOT_DIR/src/com/glasstv/launcher/VoiceCommandRouter.java" \
   "$ROOT_DIR/src/com/glasstv/launcher/StreamingCatalogClient.java" \

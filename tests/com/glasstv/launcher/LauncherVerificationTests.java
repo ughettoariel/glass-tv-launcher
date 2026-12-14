@@ -27,6 +27,7 @@ public final class LauncherVerificationTests {
     public static void main(String[] args) throws Exception {
         String qrOutputPath = args.length > 0 ? args[0] : "build/test-qr.png";
         testJsonMini();
+        testAmbientColorMath();
         testVoiceCommandRouter();
         testStreamingCatalogClientTmdbAndRapidApi();
         testQrCodeGeneration(qrOutputPath);
@@ -43,6 +44,20 @@ public final class LauncherVerificationTests {
 
         String escaped = JsonMini.stringify(Collections.singletonMap("xss", "<script>alert(1)</script>"));
         assertTrue(!escaped.contains("<script>"), "json escapes HTML angle brackets");
+    }
+
+    private static void testAmbientColorMath() {
+        int[] redBanner = new int[16];
+        Arrays.fill(redBanner, 0xFFE50914);
+        int redGlow = AmbientColorMath.pickAccentColor(redBanner);
+        assertTrue(((redGlow >>> 16) & 0xFF) > ((redGlow) & 0xFF), "red banner picks warm red glow");
+
+        int[] monoIcon = {0xFFFFFFFF, 0xFF000000, 0xFF808080};
+        assertEqual(AmbientColorMath.DEFAULT_ACCENT, AmbientColorMath.pickAccentColor(monoIcon),
+                "monochrome icon falls back to calm midnight blue");
+
+        int mid = AmbientColorMath.lerpColor(0xFF000000, 0xFFFFFFFF, 0.5f);
+        assertEqual(128, (mid >>> 16) & 0xFF, "lerp midpoint red channel");
     }
 
     private static void testVoiceCommandRouter() {

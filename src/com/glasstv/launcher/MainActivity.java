@@ -63,12 +63,14 @@ public final class MainActivity extends Activity {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService backgroundPool = Executors.newFixedThreadPool(2);
     private final Map<String, byte[]> iconPngCache = new ConcurrentHashMap<>();
+    private final Map<String, Integer> accentColorCache = new ConcurrentHashMap<>();
 
     private AppCatalog appCatalog;
     private SharedPreferences prefs;
     private RemoteServer remoteServer;
     private String sessionToken;
 
+    private AmbientBackdropView ambientBackdrop;
     private TextView clockView;
     private LinearLayout watchNextSection;
     private LinearLayout watchNextRow;
@@ -115,6 +117,14 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        if (ambientBackdrop != null) {
+            ambientBackdrop.stopAnimations();
+        }
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
         try {
             unregisterReceiver(timeTickReceiver);
@@ -139,7 +149,10 @@ public final class MainActivity extends Activity {
 
     private void buildContentView() {
         FrameLayout rootFrame = new FrameLayout(this);
-        rootFrame.setBackground(GlassUi.screenBackdrop());
+
+        ambientBackdrop = new AmbientBackdropView(this);
+        rootFrame.addView(ambientBackdrop, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         ScrollView scrollView = new ScrollView(this);
         scrollView.setVerticalScrollBarEnabled(false);
@@ -538,6 +551,9 @@ public final class MainActivity extends Activity {
                     borderOverlay.setBackground(GlassUi.glassCard(MainActivity.this, true, 16));
                     borderOverlay.setAlpha(0.32f);
                     nameView.setTextColor(Color.WHITE);
+                    if (ambientBackdrop != null) {
+                        ambientBackdrop.transitionToAccent(resolveAccentColor(app));
+                    }
                 } else {
                     card.setBackground(GlassUi.glassCard(MainActivity.this, false, 16));
                     borderOverlay.setAlpha(0.0f);
@@ -789,6 +805,17 @@ public final class MainActivity extends Activity {
             remoteServer.start();
         } catch (Throwable ignored) {
         }
+    }
+
+    private int resolveAccentColor(AppCatalog.TvApp app) {
+        Integer cached = accentColorCache.get(app.packageName);
+        if (cached != null) {
+            return cached;
+        }
+        Drawable source = app.banner != null ? app.banner : app.icon;
+        int accent = AmbientBackdropView.sampleDrawableAccent(source);
+        accentColorCache.put(app.packageName, accent);
+        return accent;
     }
 
     public byte[] loadAppIconPng(String packageName) {
