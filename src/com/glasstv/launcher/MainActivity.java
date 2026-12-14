@@ -417,6 +417,7 @@ public final class MainActivity extends Activity {
         List<AppCatalog.TvApp> apps = appCatalog.loadApps(showingHiddenApps);
 
         LinearLayout currentRow = null;
+        View firstAppTile = null;
         int col = 0;
         for (final AppCatalog.TvApp app : apps) {
             if (col == 0) {
@@ -432,6 +433,9 @@ public final class MainActivity extends Activity {
             }
 
             View tile = buildAppCard(app);
+            if (firstAppTile == null) {
+                firstAppTile = tile;
+            }
             LinearLayout.LayoutParams cellParams = new LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
             if (col > 0) {
@@ -452,6 +456,10 @@ public final class MainActivity extends Activity {
                 spacerParams.leftMargin = GlassUi.dp(this, 16);
                 currentRow.addView(spacer, spacerParams);
             }
+        }
+
+        if (firstAppTile != null) {
+            firstAppTile.requestFocus();
         }
 
         int hiddenCount = appCatalog.countHiddenApps();
@@ -507,7 +515,7 @@ public final class MainActivity extends Activity {
         }
 
         final View borderOverlay = new View(this);
-        borderOverlay.setBackground(GlassUi.glassCard(this, false, 16));
+        borderOverlay.setBackground(GlassUi.focusRing(this, 16));
         borderOverlay.setAlpha(0.0f);
         card.addView(borderOverlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -547,15 +555,12 @@ public final class MainActivity extends Activity {
             @Override
             public void onFocusChange(View view, boolean hasFocus) {
                 if (hasFocus) {
-                    card.setBackground(GlassUi.glassCard(MainActivity.this, true, 16));
-                    borderOverlay.setBackground(GlassUi.glassCard(MainActivity.this, true, 16));
-                    borderOverlay.setAlpha(0.32f);
+                    borderOverlay.setAlpha(1.0f);
                     nameView.setTextColor(Color.WHITE);
                     if (ambientBackdrop != null) {
                         ambientBackdrop.transitionToAccent(resolveAccentColor(app));
                     }
                 } else {
-                    card.setBackground(GlassUi.glassCard(MainActivity.this, false, 16));
                     borderOverlay.setAlpha(0.0f);
                     nameView.setTextColor(Color.parseColor("#CCFFFFFF"));
                 }

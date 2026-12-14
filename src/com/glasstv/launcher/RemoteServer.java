@@ -172,7 +172,7 @@ public final class RemoteServer {
 
     private void routeRequest(String method, String path, Map<String, String> queryParams,
                               Map<String, String> headers, String body, OutputStream output) throws IOException {
-        if ("GET".equals(method) && "/".equals(path)) {
+        if (("GET".equals(method) || "HEAD".equals(method)) && "/".equals(path)) {
             writeHtml(output, 200, RemoteWebUi.renderHtml());
             return;
         }
