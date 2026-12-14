@@ -141,14 +141,6 @@ public final class AppCatalog {
         return result;
     }
 
-    public List<VoiceCommandRouter.AppEntry> listRouterEntries() {
-        List<VoiceCommandRouter.AppEntry> entries = new ArrayList<>();
-        for (TvApp app : loadApps(false)) {
-            entries.add(new VoiceCommandRouter.AppEntry(app.packageName, app.label));
-        }
-        return entries;
-    }
-
     public void togglePinned(String packageName) {
         Set<String> pinned = new HashSet<>(getPinnedPackages());
         if (pinned.contains(packageName)) {

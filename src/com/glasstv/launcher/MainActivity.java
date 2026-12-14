@@ -7,11 +7,8 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.SharedPreferences;
-import android.media.AudioManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -32,16 +29,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.net.Inet4Address;
-import java.net.InetAddress;
-import java.net.NetworkInterface;
-import java.security.SecureRandom;
 import java.text.SimpleDateFormat;
-import java.util.Collections;
 import java.util.Date;
-import java.util.Enumeration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -51,25 +41,19 @@ import java.util.concurrent.Executors;
 
 /**
  * Minimal tvOS 26 Liquid Glass vertical launcher for Android TV.
- * Hosts a zero-dependency local HTTP companion for voice, movie search, and Fast Login.
+ * Zero background servers, zero network permissions, and built-in Google TV QR codes for iOS and Android.
  */
 public final class MainActivity extends Activity {
 
-    private static final String PREFS_NAME = "glass_tv_prefs";
-    private static final String KEY_TOKEN = "session_token";
-    private static final String KEY_TMDB = "tmdb_api_key";
-    private static final String KEY_RAPID = "rapid_api_key";
+    public static final String GOOGLE_TV_IOS_URL = "https://apps.apple.com/app/id746894884";
+    public static final String GOOGLE_TV_ANDROID_URL = "https://play.google.com/store/apps/details?id=com.google.android.videos";
     private static final int APPS_PER_ROW = 4;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService backgroundPool = Executors.newFixedThreadPool(2);
-    private final Map<String, byte[]> iconPngCache = new ConcurrentHashMap<>();
     private final Map<String, Integer> accentColorCache = new ConcurrentHashMap<>();
 
     private AppCatalog appCatalog;
-    private SharedPreferences prefs;
-    private RemoteServer remoteServer;
-    private String sessionToken;
 
     private AmbientBackdropView ambientBackdrop;
     private TextView clockView;
@@ -78,11 +62,9 @@ public final class MainActivity extends Activity {
     private LinearLayout appsGridContainer;
     private TextView toggleHiddenButton;
     private FrameLayout qrOverlay;
-    private ImageView qrImageView;
-    private TextView qrUrlView;
+    private TextView qrCloseButton;
 
     private boolean showingHiddenApps = false;
-    private volatile boolean activityResumed = false;
 
     private final BroadcastReceiver timeTickReceiver = new BroadcastReceiver() {
         @Override
@@ -101,12 +83,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         appCatalog = new AppCatalog(this);
-        sessionToken = loadOrCreateSessionToken();
 
         buildContentView();
-        startRemoteServerSafely();
         registerSystemReceivers();
         refreshDashboard();
     }
@@ -114,14 +93,12 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        activityResumed = true;
         updateClock();
         refreshDashboard();
     }
 
     @Override
     protected void onPause() {
-        activityResumed = false;
         if (ambientBackdrop != null) {
             ambientBackdrop.stopAnimations();
         }
@@ -135,16 +112,16 @@ public final class MainActivity extends Activity {
             unregisterReceiver(packageChangeReceiver);
         } catch (Throwable ignored) {
         }
-        if (remoteServer != null) {
-            remoteServer.stop();
-        }
         backgroundPool.shutdownNow();
         super.onDestroy();
     }
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK && qrOverlay != null && qrOverlay.getVisibility() == View.VISIBLE) {
+        if (qrOverlay != null && qrOverlay.getVisibility() == View.VISIBLE
+                && (keyCode == KeyEvent.KEYCODE_BACK
+                || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                || keyCode == KeyEvent.KEYCODE_ENTER)) {
             qrOverlay.setVisibility(View.GONE);
             return true;
         }
@@ -170,7 +147,6 @@ public final class MainActivity extends Activity {
 
         contentColumn.addView(buildTopBar());
 
-        // Section 1: Reproducciones recientes (auto-hidden when Watch Next is empty).
         watchNextSection = new LinearLayout(this);
         watchNextSection.setOrientation(LinearLayout.VERTICAL);
         watchNextSection.setClipChildren(false);
@@ -189,7 +165,6 @@ public final class MainActivity extends Activity {
         watchNextSection.setVisibility(View.GONE);
         contentColumn.addView(watchNextSection);
 
-        // Section 2: Vertical 4-column grid of big Apple TV cards.
         LinearLayout appsSection = new LinearLayout(this);
         appsSection.setOrientation(LinearLayout.VERTICAL);
         appsSection.setClipChildren(false);
@@ -223,7 +198,7 @@ public final class MainActivity extends Activity {
         scrollView.addView(contentColumn);
         rootFrame.addView(scrollView);
 
-        qrOverlay = buildQrOverlay();
+        qrOverlay = buildDualQrOverlay();
         qrOverlay.setVisibility(View.GONE);
         rootFrame.addView(qrOverlay);
 
@@ -316,67 +291,78 @@ public final class MainActivity extends Activity {
         return header;
     }
 
-    private FrameLayout buildQrOverlay() {
+    private FrameLayout buildDualQrOverlay() {
         FrameLayout overlay = new FrameLayout(this);
-        overlay.setBackgroundColor(Color.parseColor("#E6060911"));
+        overlay.setBackgroundColor(Color.parseColor("#EB060911"));
         overlay.setClickable(true);
 
         LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
         card.setBackground(GlassUi.glassCard(this, false, 24));
-        card.setPadding(GlassUi.dp(this, 36), GlassUi.dp(this, 30), GlassUi.dp(this, 36), GlassUi.dp(this, 30));
+        card.setPadding(GlassUi.dp(this, 36), GlassUi.dp(this, 22), GlassUi.dp(this, 36), GlassUi.dp(this, 18));
         FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
-                GlassUi.dp(this, 760), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+                GlassUi.dp(this, 820), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         card.setLayoutParams(cardParams);
 
-        LinearLayout qrBox = new LinearLayout(this);
-        qrBox.setGravity(Gravity.CENTER);
-        qrBox.setBackground(GlassUi.solidRounded(this, Color.WHITE, 18));
-        qrBox.setPadding(GlassUi.dp(this, 10), GlassUi.dp(this, 10), GlassUi.dp(this, 10), GlassUi.dp(this, 10));
-        LinearLayout.LayoutParams qrBoxParams = new LinearLayout.LayoutParams(
-                GlassUi.dp(this, 240), GlassUi.dp(this, 240));
-        qrBoxParams.rightMargin = GlassUi.dp(this, 34);
-        qrBox.setLayoutParams(qrBoxParams);
+        TextView headerTitle = new TextView(this);
+        headerTitle.setText("Control y Fast Login desde el celular");
+        headerTitle.setTextColor(Color.WHITE);
+        headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        headerTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        headerTitle.setGravity(Gravity.CENTER);
+        headerTitle.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        qrImageView = new ImageView(this);
-        qrImageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        qrImageView.setLayoutParams(new LinearLayout.LayoutParams(
-                GlassUi.dp(this, 220), GlassUi.dp(this, 220)));
-        qrBox.addView(qrImageView);
-
-        LinearLayout textCol = new LinearLayout(this);
-        textCol.setOrientation(LinearLayout.VERTICAL);
-        textCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
-
-        TextView title = new TextView(this);
-        title.setText("Control y Voz desde tu celular");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-
-        TextView body = new TextView(this);
-        body.setText("Escaneá con iPhone o Android sin instalar ninguna app.\n\n"
-                + "• Abrí apps o hablá para buscar películas en tus plataformas.\n"
-                + "• Enviá usuario y contraseña con Face ID directo al TV.\n"
-                + "• Guardalo en inicio desde Safari o Chrome.");
-        body.setTextColor(Color.parseColor("#CBD5E1"));
-        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        bodyParams.topMargin = GlassUi.dp(this, 12);
-        body.setLayoutParams(bodyParams);
-
-        qrUrlView = new TextView(this);
-        qrUrlView.setTextColor(Color.parseColor("#93C5FD"));
-        qrUrlView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        qrUrlView.setTypeface(Typeface.MONOSPACE);
-        LinearLayout.LayoutParams urlParams = new LinearLayout.LayoutParams(
+        TextView headerSubtitle = new TextView(this);
+        headerSubtitle.setText("Escaneá según tu teléfono para usar Google TV como control remoto y teclado con Face ID o Google.");
+        headerSubtitle.setTextColor(Color.parseColor("#94A3B8"));
+        headerSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        headerSubtitle.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        urlParams.topMargin = GlassUi.dp(this, 16);
-        qrUrlView.setLayoutParams(urlParams);
+        subParams.topMargin = GlassUi.dp(this, 4);
+        subParams.bottomMargin = GlassUi.dp(this, 16);
+        headerSubtitle.setLayoutParams(subParams);
 
-        TextView closeButton = createGlassPill("Cerrar", new View.OnClickListener() {
+        LinearLayout qrRow = new LinearLayout(this);
+        qrRow.setOrientation(LinearLayout.HORIZONTAL);
+        qrRow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams qrRowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        qrRowParams.bottomMargin = GlassUi.dp(this, 14);
+        qrRow.setLayoutParams(qrRowParams);
+
+        LinearLayout iosColumn = buildQrColumn(
+                "iPhone · App Store",
+                Color.parseColor("#1E3A5F"),
+                Color.parseColor("#93C5FD"),
+                GOOGLE_TV_IOS_URL,
+                "Google TV para iOS");
+        ((LinearLayout.LayoutParams) iosColumn.getLayoutParams()).rightMargin = GlassUi.dp(this, 32);
+
+        LinearLayout androidColumn = buildQrColumn(
+                "Android · Google Play",
+                Color.parseColor("#14432A"),
+                Color.parseColor("#86EFAC"),
+                GOOGLE_TV_ANDROID_URL,
+                "Google TV para Android");
+
+        qrRow.addView(iosColumn);
+        qrRow.addView(androidColumn);
+
+        LinearLayout stepsRow = new LinearLayout(this);
+        stepsRow.setOrientation(LinearLayout.HORIZONTAL);
+        stepsRow.setGravity(Gravity.CENTER_VERTICAL);
+        stepsRow.setBackground(GlassUi.solidRounded(this, Color.parseColor("#CC0E1524"), 14));
+        stepsRow.setPadding(GlassUi.dp(this, 14), GlassUi.dp(this, 10), GlassUi.dp(this, 14), GlassUi.dp(this, 10));
+        stepsRow.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        stepsRow.addView(createCompactStep("1", "Escaneá el QR e instalá Google TV."));
+        stepsRow.addView(createCompactStep("2", "Conectate al Wi-Fi, tocá Control remoto y elegí Android TV."));
+        stepsRow.addView(createCompactStep("3", "Usá flechas y teclado con Face ID o Google en cualquier app."));
+
+        qrCloseButton = createGlassPill("Cerrar (Volver u OK)", new View.OnClickListener() {
             @Override
             public void onClick(View view) {
                 qrOverlay.setVisibility(View.GONE);
@@ -384,31 +370,107 @@ public final class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        closeParams.topMargin = GlassUi.dp(this, 18);
-        closeButton.setLayoutParams(closeParams);
+        closeParams.topMargin = GlassUi.dp(this, 12);
+        qrCloseButton.setLayoutParams(closeParams);
 
-        textCol.addView(title);
-        textCol.addView(body);
-        textCol.addView(qrUrlView);
-        textCol.addView(closeButton);
-
-        card.addView(qrBox);
-        card.addView(textCol);
+        card.addView(headerTitle);
+        card.addView(headerSubtitle);
+        card.addView(qrRow);
+        card.addView(stepsRow);
+        card.addView(qrCloseButton);
         overlay.addView(card);
         return overlay;
     }
 
-    private void showQrOverlay() {
-        String ip = findLanIpv4Address();
-        int port = remoteServer != null ? remoteServer.getBoundPort() : RemoteServer.DEFAULT_PORT;
-        String url = "http://" + ip + ":" + port + "/";
-        qrUrlView.setText("http://" + ip + ":" + port);
+    private LinearLayout buildQrColumn(String badgeText, int badgeBg, int badgeFg, String url, String captionText) {
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setGravity(Gravity.CENTER_HORIZONTAL);
+        column.setBackground(GlassUi.glassCard(this, false, 18));
+        column.setPadding(GlassUi.dp(this, 20), GlassUi.dp(this, 14), GlassUi.dp(this, 20), GlassUi.dp(this, 14));
+        column.setLayoutParams(new LinearLayout.LayoutParams(
+                GlassUi.dp(this, 248), LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        TextView badge = new TextView(this);
+        badge.setText(badgeText);
+        badge.setTextColor(badgeFg);
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setBackground(GlassUi.solidRounded(this, badgeBg, 14));
+        badge.setPadding(GlassUi.dp(this, 12), GlassUi.dp(this, 4), GlassUi.dp(this, 12), GlassUi.dp(this, 4));
+        LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        badgeParams.bottomMargin = GlassUi.dp(this, 10);
+        badge.setLayoutParams(badgeParams);
+
+        LinearLayout qrBox = new LinearLayout(this);
+        qrBox.setGravity(Gravity.CENTER);
+        qrBox.setBackground(GlassUi.solidRounded(this, Color.WHITE, 14));
+        qrBox.setPadding(GlassUi.dp(this, 8), GlassUi.dp(this, 8), GlassUi.dp(this, 8), GlassUi.dp(this, 8));
+        qrBox.setLayoutParams(new LinearLayout.LayoutParams(GlassUi.dp(this, 178), GlassUi.dp(this, 178)));
+
+        ImageView qrImage = new ImageView(this);
+        qrImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        qrImage.setLayoutParams(new LinearLayout.LayoutParams(GlassUi.dp(this, 162), GlassUi.dp(this, 162)));
         try {
-            Bitmap qrBitmap = GlassUi.renderQrBitmap(url, GlassUi.dp(this, 220));
-            qrImageView.setImageBitmap(qrBitmap);
+            qrImage.setImageBitmap(GlassUi.renderQrBitmap(url, GlassUi.dp(this, 162)));
         } catch (Throwable ignored) {
         }
+        qrBox.addView(qrImage);
+
+        TextView caption = new TextView(this);
+        caption.setText(captionText);
+        caption.setTextColor(Color.parseColor("#CBD5E1"));
+        caption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        caption.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams capParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        capParams.topMargin = GlassUi.dp(this, 10);
+        caption.setLayoutParams(capParams);
+
+        column.addView(badge);
+        column.addView(qrBox);
+        column.addView(caption);
+        return column;
+    }
+
+    private LinearLayout createCompactStep(String stepNumber, String stepText) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.HORIZONTAL);
+        item.setGravity(Gravity.CENTER_VERTICAL);
+        item.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+        item.setPadding(GlassUi.dp(this, 6), 0, GlassUi.dp(this, 6), 0);
+
+        TextView badge = new TextView(this);
+        badge.setText(stepNumber);
+        badge.setTextColor(Color.WHITE);
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setGravity(Gravity.CENTER);
+        badge.setBackground(GlassUi.solidRounded(this, Color.parseColor("#2563EB"), 12));
+        LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(
+                GlassUi.dp(this, 24), GlassUi.dp(this, 24));
+        badgeParams.rightMargin = GlassUi.dp(this, 8);
+        badge.setLayoutParams(badgeParams);
+
+        TextView label = new TextView(this);
+        label.setText(stepText);
+        label.setTextColor(Color.parseColor("#CBD5E1"));
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        label.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+
+        item.addView(badge);
+        item.addView(label);
+        return item;
+    }
+
+    private void showQrOverlay() {
         qrOverlay.setVisibility(View.VISIBLE);
+        if (qrCloseButton != null) {
+            qrCloseButton.requestFocus();
+        }
     }
 
     private void refreshDashboard() {
@@ -451,7 +513,6 @@ public final class MainActivity extends Activity {
             col = (col + 1) % APPS_PER_ROW;
         }
 
-        // Pad last row with invisible spacers so cards stay uniform width.
         if (currentRow != null && col != 0) {
             for (int pad = col; pad < APPS_PER_ROW; pad++) {
                 View spacer = new View(this);
@@ -462,10 +523,6 @@ public final class MainActivity extends Activity {
             }
         }
 
-        if (firstAppTile != null) {
-            firstAppTile.requestFocus();
-        }
-
         int hiddenCount = appCatalog.countHiddenApps();
         if (hiddenCount > 0 || showingHiddenApps) {
             toggleHiddenButton.setVisibility(View.VISIBLE);
@@ -474,6 +531,10 @@ public final class MainActivity extends Activity {
                     : "Mostrar ocultas (" + hiddenCount + ")");
         } else {
             toggleHiddenButton.setVisibility(View.GONE);
+        }
+
+        if (firstAppTile != null) {
+            firstAppTile.requestFocus();
         }
     }
 
@@ -524,7 +585,6 @@ public final class MainActivity extends Activity {
         card.addView(borderOverlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // Always show both icon and app name underneath the artwork card, Apple TV style.
         LinearLayout captionRow = new LinearLayout(this);
         captionRow.setOrientation(LinearLayout.HORIZONTAL);
         captionRow.setGravity(Gravity.CENTER);
@@ -739,91 +799,6 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void startRemoteServerSafely() {
-        try {
-            RemoteServer.Handler serverHandler = new RemoteServer.Handler() {
-                @Override
-                public List<VoiceCommandRouter.AppEntry> listApps() {
-                    return appCatalog.listRouterEntries();
-                }
-
-                @Override
-                public byte[] loadAppIconPng(String packageName) {
-                    return MainActivity.this.loadAppIconPng(packageName);
-                }
-
-                @Override
-                public boolean launchPackage(final String packageName) {
-                    return MainActivity.this.launchPackage(packageName);
-                }
-
-                @Override
-                public boolean openDeepLink(final String packageName, final String deepLinkUrl) {
-                    return MainActivity.this.openDeepLink(packageName, deepLinkUrl);
-                }
-
-                @Override
-                public boolean openHdmiInputs() {
-                    return MainActivity.this.openHdmiInputs();
-                }
-
-                @Override
-                public boolean openTvSettings() {
-                    return MainActivity.this.openTvSettings();
-                }
-
-                @Override
-                public boolean sendNavAction(String action) {
-                    return MainActivity.this.handleRemoteNavAction(action);
-                }
-
-                @Override
-                public boolean sendTextToIme(String text, boolean submit, boolean replaceAll) {
-                    if (RemoteKeyboardService.isInputActive()) {
-                        return replaceAll
-                                ? RemoteKeyboardService.syncRemoteText(text, submit)
-                                : RemoteKeyboardService.commitRemoteText(text, submit);
-                    }
-                    return RemoteControlService.setFocusedText(text, submit);
-                }
-
-                @Override
-                public boolean isImeActive() {
-                    return RemoteKeyboardService.isInputActive() || RemoteControlService.isEditableFocused();
-                }
-
-                @Override
-                public String getTmdbApiKey() {
-                    return prefs.getString(KEY_TMDB, "");
-                }
-
-                @Override
-                public String getRapidApiKey() {
-                    return prefs.getString(KEY_RAPID, "");
-                }
-
-                @Override
-                public void saveApiKeys(String tmdbApiKey, String rapidApiKey) {
-                    SharedPreferences.Editor editor = prefs.edit();
-                    if (tmdbApiKey != null && !tmdbApiKey.isEmpty()) {
-                        editor.putString(KEY_TMDB, tmdbApiKey);
-                    }
-                    if (rapidApiKey != null && !rapidApiKey.isEmpty()) {
-                        editor.putString(KEY_RAPID, rapidApiKey);
-                    }
-                    editor.apply();
-                }
-            };
-            remoteServer = new RemoteServer(
-                    RemoteServer.DEFAULT_PORT,
-                    sessionToken,
-                    serverHandler,
-                    new StreamingCatalogClient());
-            remoteServer.start();
-        } catch (Throwable ignored) {
-        }
-    }
-
     private int resolveAccentColor(AppCatalog.TvApp app) {
         Integer cached = accentColorCache.get(app.packageName);
         if (cached != null) {
@@ -833,123 +808,6 @@ public final class MainActivity extends Activity {
         int accent = AmbientBackdropView.sampleDrawableAccent(source);
         accentColorCache.put(app.packageName, accent);
         return accent;
-    }
-
-    public byte[] loadAppIconPng(String packageName) {
-        if (packageName == null || packageName.isEmpty()) {
-            return null;
-        }
-        byte[] cached = iconPngCache.get(packageName);
-        if (cached != null) {
-            return cached;
-        }
-        try {
-            Drawable drawable = getPackageManager().getApplicationIcon(packageName);
-            int sizePx = 72;
-            Bitmap bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(bitmap);
-            drawable.setBounds(0, 0, sizePx, sizePx);
-            drawable.draw(canvas);
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            bitmap.compress(Bitmap.CompressFormat.PNG, 90, out);
-            bitmap.recycle();
-            byte[] bytes = out.toByteArray();
-            iconPngCache.put(packageName, bytes);
-            return bytes;
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    public boolean handleRemoteNavAction(final String action) {
-        if ("vol_up".equals(action) || "vol_down".equals(action) || "mute".equals(action)) {
-            AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-            if (audioManager == null) {
-                return false;
-            }
-            if ("vol_up".equals(action)) {
-                audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI);
-            } else if ("vol_down".equals(action)) {
-                audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
-            } else {
-                audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI);
-            }
-            return true;
-        }
-        if ("play_pause".equals(action)) {
-            AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-            if (audioManager == null) {
-                return false;
-            }
-            audioManager.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
-            audioManager.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
-            return true;
-        }
-        if ("home".equals(action)) {
-            if (RemoteControlService.isConnected()) {
-                return RemoteControlService.performHome();
-            }
-            Intent homeIntent = new Intent(this, MainActivity.class);
-            homeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            startActivity(homeIntent);
-            return true;
-        }
-        if ("back".equals(action)) {
-            if (activityResumed && qrOverlay != null && qrOverlay.getVisibility() == View.VISIBLE) {
-                mainHandler.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        qrOverlay.setVisibility(View.GONE);
-                    }
-                });
-                return true;
-            }
-            return RemoteControlService.performBack();
-        }
-        if (activityResumed) {
-            mainHandler.post(new Runnable() {
-                @Override
-                public void run() {
-                    moveLocalFocus(action);
-                }
-            });
-            return true;
-        }
-        return RemoteControlService.performDpad(action);
-    }
-
-    private void moveLocalFocus(String action) {
-        View current = getCurrentFocus();
-        if ("ok".equals(action)) {
-            if (current != null) {
-                current.performClick();
-            }
-            return;
-        }
-        int direction = 0;
-        if ("up".equals(action)) {
-            direction = View.FOCUS_UP;
-        } else if ("down".equals(action)) {
-            direction = View.FOCUS_DOWN;
-        } else if ("left".equals(action)) {
-            direction = View.FOCUS_LEFT;
-        } else if ("right".equals(action)) {
-            direction = View.FOCUS_RIGHT;
-        }
-        if (direction == 0) {
-            return;
-        }
-        if (current != null) {
-            View next = current.focusSearch(direction);
-            if (next != null) {
-                next.requestFocus();
-                return;
-            }
-        }
-        View decor = getWindow().getDecorView();
-        if (decor != null) {
-            decor.requestFocus();
-        }
     }
 
     public boolean launchPackage(String packageName) {
@@ -967,22 +825,6 @@ public final class MainActivity extends Activity {
         } catch (Throwable ignored) {
             return false;
         }
-    }
-
-    public boolean openDeepLink(String packageName, String deepLinkUrl) {
-        if (deepLinkUrl != null && !deepLinkUrl.isEmpty() && StreamingCatalogClient.isSafeDeepLink(deepLinkUrl)) {
-            try {
-                Intent viewIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(deepLinkUrl));
-                if (packageName != null && !packageName.isEmpty()) {
-                    viewIntent.setPackage(packageName);
-                }
-                viewIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(viewIntent);
-                return true;
-            } catch (Throwable ignored) {
-            }
-        }
-        return packageName != null && !packageName.isEmpty() && launchPackage(packageName);
     }
 
     public boolean openHdmiInputs() {
@@ -1025,42 +867,5 @@ public final class MainActivity extends Activity {
             registerReceiver(packageChangeReceiver, pkgFilter);
         } catch (Throwable ignored) {
         }
-    }
-
-    private String loadOrCreateSessionToken() {
-        String existing = prefs.getString(KEY_TOKEN, "");
-        if (existing != null && existing.length() >= 8) {
-            return existing;
-        }
-        byte[] bytes = new byte[6];
-        new SecureRandom().nextBytes(bytes);
-        StringBuilder hex = new StringBuilder();
-        for (byte b : bytes) {
-            hex.append(String.format("%02x", b & 0xFF));
-        }
-        String token = hex.toString();
-        prefs.edit().putString(KEY_TOKEN, token).apply();
-        return token;
-    }
-
-    private static String findLanIpv4Address() {
-        try {
-            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
-            if (interfaces == null) {
-                return "127.0.0.1";
-            }
-            for (NetworkInterface netIf : Collections.list(interfaces)) {
-                if (!netIf.isUp() || netIf.isLoopback()) {
-                    continue;
-                }
-                for (InetAddress address : Collections.list(netIf.getInetAddresses())) {
-                    if (address instanceof Inet4Address && !address.isLoopbackAddress() && address.isSiteLocalAddress()) {
-                        return address.getHostAddress();
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return "127.0.0.1";
     }
 }

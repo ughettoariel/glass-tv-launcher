@@ -22,13 +22,8 @@ LAUNCH_OUT=$(adb -s "$SERIAL" shell am start -W -n com.glasstv.launcher/.MainAct
 echo "$LAUNCH_OUT"
 echo "$LAUNCH_OUT" | grep -q "Status: ok"
 
-echo "3. Enabling optional local keyboard IME and remote control accessibility service..."
-adb -s "$SERIAL" shell ime enable com.glasstv.launcher/.RemoteKeyboardService >/dev/null 2>&1 || true
-adb -s "$SERIAL" shell settings put secure enabled_accessibility_services com.glasstv.launcher/com.glasstv.launcher.RemoteControlService >/dev/null 2>&1 || true
-adb -s "$SERIAL" shell settings put secure accessibility_enabled 1 >/dev/null 2>&1 || true
-
 if [[ "$SET_DEFAULT" == "--set-default" ]]; then
-  echo "4. Setting Glass TV as default Home activity (Projectivy remains installed as fallback)..."
+  echo "3. Setting Glass TV as default Home activity (Projectivy remains installed as fallback)..."
   adb -s "$SERIAL" shell cmd package set-home-activity com.glasstv.launcher/.MainActivity
   echo "Done. If you ever want to switch back, run: ./scripts/rollback-tv.sh $SERIAL"
 else
